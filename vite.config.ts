@@ -1,12 +1,13 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { runSafeLocalScan, isAuthorizedLabHost } from './server/scannerEngine';
 
 function vexoraScannerPlugin(): Plugin {
   return {
     name: 'vexora-safe-scanner-api',
-    configureServer(server) {
+    async configureServer(server) {
+      const { runSafeLocalScan, isAuthorizedLabHost } = await import('./server/scannerEngine');
+
       server.middlewares.use('/api/health', (_req, res) => {
         res.setHeader('Content-Type', 'application/json');
         res.end(
@@ -93,6 +94,20 @@ function vexoraScannerPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), vexoraScannerPlugin()],
+  build: {
+    outDir: 'dist',
+    sourcemap: false,
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-charts': ['recharts'],
+          'vendor-pdf': ['jspdf', 'jspdf-autotable'],
+          'vendor-icons': ['lucide-react'],
+        },
+      },
+    },
+  },
   server: {
     headers: {
       'X-Content-Type-Options': 'nosniff',

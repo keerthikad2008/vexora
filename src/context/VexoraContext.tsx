@@ -53,6 +53,7 @@ interface VexoraContextValue {
   focusedScanId: string | null;
   setFocusedScanId: (scanId: string | null) => void;
   addScanResult: (scan: ScanRecord, newFindings: VulnerabilityFinding[]) => void;
+  deleteScan: (scanId: string) => void;
   updateFindingStatus: (findingId: string, status: FindingStatus) => void;
   updateSettings: (updater: (prev: VexoraSettings) => VexoraSettings) => void;
   resetDemoData: () => void;
@@ -147,6 +148,20 @@ export const VexoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [pushToast, settings.notifications.criticalAlertToast, settings.notifications.scanCompletionToast]
   );
 
+  const deleteScan = useCallback(
+    (scanId: string) => {
+      setScans((prev) => prev.filter((s) => s.id !== scanId));
+      setFindings((prev) => prev.filter((f) => f.scanId !== scanId));
+      setFocusedScanId((prev) => (prev === scanId ? null : prev));
+      pushToast({
+        title: `Scan ${scanId} removed`,
+        description: 'Scan record and associated findings deleted from local workspace.',
+        variant: 'info',
+      });
+    },
+    [pushToast]
+  );
+
   const updateFindingStatus = useCallback(
     (findingId: string, status: FindingStatus) => {
       setFindings((prev) =>
@@ -192,6 +207,7 @@ export const VexoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       focusedScanId,
       setFocusedScanId,
       addScanResult,
+      deleteScan,
       updateFindingStatus,
       updateSettings,
       resetDemoData,
@@ -207,6 +223,7 @@ export const VexoraProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       settings,
       focusedScanId,
       addScanResult,
+      deleteScan,
       updateFindingStatus,
       updateSettings,
       resetDemoData,

@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Production build & incremental TypeScript info
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Environment & local tools
+.env
+.env.local
+.env.*.local
+.vercel/
+
+# Logs & OS files
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

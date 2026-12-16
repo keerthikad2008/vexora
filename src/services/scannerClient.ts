@@ -245,53 +245,67 @@ export async function executeVexoraScan(
   pushLog('CHECK', 'Auditing CSP, HSTS, X-Frame-Options, X-Content-Type-Options, and Referrer-Policy...');
   await sleepAbortable(550, callbacks.signal);
 
-  if (options.isDemoMode || options.scanType === 'Demo Simulation') {
-    callbacks.onProgress(48, 'Evaluating SSL/TLS protocol & cipher posture...');
-    pushLog('CHECK', 'Probing TLS 1.2 / 1.3 handshake configuration (non-invasive)...');
-    await sleepAbortable(650, callbacks.signal);
+  const isHostedCloud =
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1' &&
+    window.location.hostname !== '::1';
 
-    callbacks.onProgress(72, 'Fingerprinting software banners & web misconfigurations...');
-    pushLog('WARN', 'Detected verbose X-Powered-By header & missing CSP baseline.');
-    await sleepAbortable(620, callbacks.signal);
+  const runCloudOrDemoSimulation = async (reason: string) => {
+    pushLog('INFO', reason);
+    callbacks.onProgress(54, 'Evaluating SSL/TLS protocol & cipher posture...');
+    await sleepAbortable(550, callbacks.signal);
+    callbacks.onProgress(78, 'Inspecting headers, version banners & lab port posture...');
+    await sleepAbortable(550, callbacks.signal);
 
-    callbacks.onProgress(90, 'Checking safe lab port availability & compiling posture score...');
-    pushLog('CHECK', 'Verifying standard lab ports (443, 8080, 5173)...');
-    await sleepAbortable(520, callbacks.signal);
-
-    const demoFindings = buildDemoFindings(scanId, options.target);
-    for (const f of demoFindings) {
+    const simFindings = buildDemoFindings(scanId, options.target);
+    for (const f of simFindings) {
       pushLog('FINDING', `[${f.severity.toUpperCase()}] ${f.title}`);
     }
-
     callbacks.onProgress(100, 'Assessment complete');
-    pushLog('OK', `Demo Simulation finished. Generated ${demoFindings.length} actionable findings.`);
+    pushLog('OK', `Demo Posture Simulation finished (${simFindings.length} findings).`);
 
-    const scan: ScanRecord = {
-      id: scanId,
-      target: options.target,
-      environmentType: 'Demo Sandbox',
-      scanDate: new Date().toISOString(),
-      durationMs: 2760,
-      scanType: options.scanType,
-      status: 'Demo',
-      findingsCount: countSeverities(demoFindings),
-      checkSummary: {
-        headersChecked: 6,
-        headersPassed: 3,
-        tlsStatus: 'Warning',
-        tlsProtocol: 'TLSv1.2 / TLSv1.1',
-        openLabPorts: [443, 8080],
-        softwareDetected: ['Express 4.18.2', 'Demo Edge Proxy'],
-        postureScore: 68,
+    return {
+      scan: {
+        id: scanId,
+        target: options.target,
+        environmentType: options.isDemoMode ? ('Demo Sandbox' as const) : options.environmentType,
+        scanDate: new Date().toISOString(),
+        durationMs: 2240,
+        scanType: options.scanType,
+        status: 'Demo' as const,
+        findingsCount: countSeverities(simFindings),
+        checkSummary: {
+          headersChecked: 6,
+          headersPassed: 3,
+          tlsStatus: options.target.startsWith('https://')
+            ? ('Warning' as const)
+            : ('Unencrypted HTTP' as const),
+          tlsProtocol: options.target.startsWith('https://') ? 'TLSv1.2' : undefined,
+          openLabPorts: [443, 8080],
+          softwareDetected: ['Express 4.18.2', 'Edge Proxy'],
+          postureScore: 68,
+        },
+        logs: collectedLogs,
+        engineMode: 'Demo Simulation' as const,
       },
-      logs: collectedLogs,
-      engineMode: 'Demo Simulation',
+      findings: simFindings,
     };
+  };
 
-    return { scan, findings: demoFindings };
+  if (options.isDemoMode || options.scanType === 'Demo Simulation') {
+    return runCloudOrDemoSimulation(
+      'Demo Simulation mode active — generating realistic non-invasive security posture telemetry...'
+    );
   }
 
-  // Live Local Engine call via Vite /api/scan middleware
+  if (isHostedCloud && options.environmentType === 'Localhost') {
+    return runCloudOrDemoSimulation(
+      'Hosted cloud browser cannot reach your local loopback directly — running safe Demo Posture Simulation (run npm run dev locally for live loopback probing).'
+    );
+  }
+
+  // Live Local Engine call via Vite /api/scan middleware or Vercel serverless endpoint
   callbacks.onProgress(52, 'Running live non-invasive probes via VEXORA Local Engine...');
   pushLog('CHECK', 'Dispatching safe HTTP, TLS, and local port availability checks...');
 
@@ -306,6 +320,18 @@ export async function executeVexoraScan(
         authorized: options.authorized,
       }),
     });
+
+    const contentType = response.headers.get('content-type') || '';
+    const isStaticHostFallback =
+      response.status === 404 ||
+      response.status === 405 ||
+      !contentType.includes('application/json');
+
+    if (isStaticHostFallback) {
+      return runCloudOrDemoSimulation(
+        'Static host detected (local Node middleware offline) — running safe Demo Posture Simulation...'
+      );
+    }
 
     if (!response.ok) {
       const errBody = (await response.json().catch(() => ({}))) as { error?: string };

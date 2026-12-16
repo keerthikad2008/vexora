@@ -8,10 +8,20 @@ export interface LabPreset {
   recommendedScan: 'Quick Header Audit' | 'Standard Web Posture' | 'Deep Lab Assessment' | 'Demo Simulation';
 }
 
+function getLocalDefaultOrigin(): string {
+  if (typeof window !== 'undefined') {
+    const h = window.location.hostname.toLowerCase();
+    if (h === 'localhost' || h === '127.0.0.1' || h === '::1') {
+      return window.location.origin;
+    }
+  }
+  return 'http://localhost:5173';
+}
+
 export const AUTHORIZED_LAB_PRESETS: LabPreset[] = [
   {
     label: 'VEXORA Local Instance',
-    target: typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173',
+    target: getLocalDefaultOrigin(),
     environmentType: 'Localhost',
     description: 'Live non-invasive header, transport & port posture check against this running dev server.',
     recommendedScan: 'Standard Web Posture',

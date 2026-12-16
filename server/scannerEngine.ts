@@ -171,6 +171,7 @@ function fetchHttpHeaders(targetUrl: URL): Promise<{
   reachable: boolean;
   statusCode?: number;
   headers: Record<string, string | string[] | undefined>;
+  bodySnippet?: string;
   error?: string;
 }> {
   return new Promise((resolve) => {
@@ -187,12 +188,25 @@ function fetchHttpHeaders(targetUrl: URL): Promise<{
         },
       },
       (res) => {
-        // Consume and discard body safely without storing large payloads
-        res.resume();
-        resolve({
-          reachable: true,
-          statusCode: res.statusCode,
-          headers: res.headers,
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        const maxBytes = 16_384;
+
+        res.on('data', (chunk: Buffer) => {
+          if (bytes < maxBytes) {
+            const slice = chunk.subarray(0, maxBytes - bytes);
+            chunks.push(slice);
+            bytes += slice.length;
+          }
+        });
+
+        res.on('end', () => {
+          resolve({
+            reachable: true,
+            statusCode: res.statusCode,
+            headers: res.headers,
+            bodySnippet: Buffer.concat(chunks).toString('utf8'),
+          });
         });
       }
     );
@@ -208,6 +222,31 @@ function fetchHttpHeaders(targetUrl: URL): Promise<{
 
     req.end();
   });
+}
+
+function compareSemverTuple(ver: string, minMajor: number, minMinor: number, minPatch = 0): boolean {
+  const parts = ver.split('.').map((n) => parseInt(n, 10));
+  const [maj = 0, min = 0, pat = 0] = parts;
+  if (maj !== minMajor) return maj < minMajor;
+  if (min !== minMinor) return min < minMinor;
+  return pat < minPatch;
+}
+
+function detectOutdatedBanner(banner: string): { outdated: boolean; product?: string; recommendation?: string } {
+  const checks: Array<{ regex: RegExp; min: [number, number, number]; product: string; rec: string }> = [
+    { regex: /nginx\/(\d+\.\d+(?:\.\d+)?)/i, min: [1, 24, 0], product: 'Nginx', rec: 'Upgrade Nginx to 1.24+ / 1.26 LTS and set server_tokens off.' },
+    { regex: /apache\/(\d+\.\d+(?:\.\d+)?)/i, min: [2, 4, 58], product: 'Apache HTTP Server', rec: 'Upgrade Apache HTTPD to 2.4.58+ and configure ServerTokens Prod.' },
+    { regex: /php\/(\d+\.\d+(?:\.\d+)?)/i, min: [8, 1, 0], product: 'PHP', rec: 'Upgrade PHP to a supported 8.2+ / 8.3+ release and set expose_php = Off.' },
+    { regex: /openssl\/(\d+\.\d+(?:\.\d+)?)/i, min: [3, 0, 0], product: 'OpenSSL', rec: 'Upgrade OpenSSL to 3.0 LTS or 3.2+.' },
+  ];
+
+  for (const c of checks) {
+    const match = c.regex.exec(banner);
+    if (match && compareSemverTuple(match[1], c.min[0], c.min[1], c.min[2])) {
+      return { outdated: true, product: `${c.product} ${match[1]}`, recommendation: c.rec };
+    }
+  }
+  return { outdated: false };
 }
 
 async function checkSecurityTxt(baseUrl: URL): Promise<boolean> {
@@ -376,7 +415,28 @@ export async function runSafeLocalScan(rawTarget: string, scanType: string): Pro
 
     if (serverHeader) {
       softwareDetected.push(serverHeader);
-      if (/\d+\.\d+/.test(serverHeader)) {
+      const outdatedCheck = detectOutdatedBanner(serverHeader);
+      if (outdatedCheck.outdated) {
+        findings.push({
+          title: `Outdated Web Server Version Detected (${outdatedCheck.product})`,
+          severity: 'Medium',
+          category: 'Software Versions',
+          description: `The HTTP Server header advertises ${outdatedCheck.product} ("${serverHeader}"), which falls behind current supported LTS baselines.`,
+          affectedComponent: `HTTP Server Edge (${serverHeader})`,
+          riskExplanation:
+            'Legacy server branches accumulate unpatched security advisories and expose exact version fingerprints.',
+          recommendedRemediation:
+            outdatedCheck.recommendation ?? 'Upgrade server runtime to a supported LTS release and suppress version banners.',
+          remediationSnippet: `server_tokens off;`,
+          evidence: `Server: ${serverHeader}`,
+          cvssScore: 5.3,
+        });
+        logs.push({
+          timestamp: nowTime(),
+          level: 'FINDING',
+          message: `[MEDIUM] Outdated server version observed: ${outdatedCheck.product}`,
+        });
+      } else if (/\d+\.\d+/.test(serverHeader)) {
         findings.push({
           title: 'Server Banner Version Disclosure',
           severity: 'Low',
@@ -395,6 +455,43 @@ export async function runSafeLocalScan(rawTarget: string, scanType: string): Pro
           timestamp: nowTime(),
           level: 'FINDING',
           message: `[LOW] Server version banner exposed: ${serverHeader}`,
+        });
+      }
+    }
+
+    if (httpRes.bodySnippet) {
+      const generatorMatch = /<meta[^>]+name=["']generator["'][^>]+content=["']([^"']+)["']/i.exec(
+        httpRes.bodySnippet
+      );
+      if (generatorMatch?.[1]) {
+        softwareDetected.push(generatorMatch[1]);
+        findings.push({
+          title: `HTML Generator Metadata Disclosure (${generatorMatch[1]})`,
+          severity: 'Low',
+          category: 'Software Versions',
+          description: `Document metadata reveals CMS/framework generator "${generatorMatch[1]}".`,
+          affectedComponent: `${parsed.origin} HTML <meta name="generator">`,
+          riskExplanation:
+            'Exposing generator version strings allows automated scanners to map application frameworks to known CVE lists.',
+          recommendedRemediation: 'Remove or strip the <meta name="generator"> tag in production builds.',
+          evidence: generatorMatch[0],
+          cvssScore: 3.1,
+        });
+      }
+
+      if (/<title>\s*Index of \//i.test(httpRes.bodySnippet)) {
+        findings.push({
+          title: 'Directory Indexing / Autoindex Enabled',
+          severity: 'Medium',
+          category: 'Web Misconfiguration',
+          description: `Endpoint ${parsed.origin} returned a directory listing page ("Index of /").`,
+          affectedComponent: `${parsed.origin} Root Handler`,
+          riskExplanation:
+            'Directory listings expose file names, backup artifacts, and internal directory hierarchy to unauthenticated visitors.',
+          recommendedRemediation: 'Disable autoindex / directory browsing on the web server.',
+          remediationSnippet: `autoindex off;`,
+          evidence: 'HTML <title>Index of /</title>',
+          cvssScore: 5.3,
         });
       }
     }

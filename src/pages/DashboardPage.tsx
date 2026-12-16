@@ -12,10 +12,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
-  Area,
-  AreaChart,
   CartesianGrid,
   Cell,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -314,17 +314,7 @@ export const DashboardPage: React.FC = () => {
 
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={activitySeries} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="vxCyanGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#00F0FF" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#00F0FF" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="vxVioletGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#8B5CF6" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#8B5CF6" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
+              <LineChart data={activitySeries} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(125, 211, 252, 0.08)" />
                 <XAxis dataKey="label" stroke="#64748b" fontSize={11} tickLine={false} />
                 <YAxis stroke="#64748b" fontSize={11} tickLine={false} allowDecimals={false} />
@@ -337,23 +327,25 @@ export const DashboardPage: React.FC = () => {
                     color: '#f1f5f9',
                   }}
                 />
-                <Area
+                <Line
                   type="monotone"
                   dataKey="scans"
                   name="Cumulative Scans"
                   stroke="#00F0FF"
-                  strokeWidth={2.4}
-                  fill="url(#vxCyanGrad)"
+                  strokeWidth={2.6}
+                  dot={{ r: 3.5, fill: '#00F0FF', strokeWidth: 0 }}
+                  activeDot={{ r: 6, fill: '#00F0FF', stroke: '#040814', strokeWidth: 2 }}
                 />
-                <Area
+                <Line
                   type="monotone"
                   dataKey="findings"
                   name="Detections"
                   stroke="#A78BFA"
-                  strokeWidth={2.2}
-                  fill="url(#vxVioletGrad)"
+                  strokeWidth={2.4}
+                  dot={{ r: 3.5, fill: '#A78BFA', strokeWidth: 0 }}
+                  activeDot={{ r: 6, fill: '#A78BFA', stroke: '#040814', strokeWidth: 2 }}
                 />
-              </AreaChart>
+              </LineChart>
             </ResponsiveContainer>
           </div>
         </div>
